@@ -3,8 +3,6 @@ name: Build Full-Body DTS Dolby Senary v28 MAX APK
 on:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -25,36 +23,43 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses || true
+      - name: Install Build Tools & Platform 34
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Install Android Build Tools & Platform
-        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Setup Gradle
+      - name: Setup Gradle 8.5
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.5'
 
-      - name: Verify Extracted Repository Size (~100MB+)
+      - name: Auto-Locate Project & Build Debug APK
         run: |
-          echo "=== Extracted Workspace Size ==="
-          du -sh .
-          du -sh app/src/main/assets || true
+          SETTINGS_FILE=$(find . -maxdepth 3 -name "settings.gradle" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle nahi mila! Repository mein app/ aur build.gradle upload karein."
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Project found at: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Build Debug APK (Install-Ready Signed)
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Verify Built APK Size (~160MB Target)
+      - name: Collect & Verify APK (~160MB Target)
         run: |
-          ls -lh app/build/outputs/apk/debug/
-          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "Built APK: $APK_PATH"
-          du -h "$APK_PATH"
+          mkdir -p final_apk
+          APK_PATH=$(find . -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: APK generate nahi hua!"
+            exit 1
+          fi
+          cp "$APK_PATH" final_apk/Full-Body-DTS-Dolby-Senary-v28-MAX.apk
+          ls -lh final_apk/
 
       - name: Upload v28 MAX APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FullBody-DTS-Dolby-Senary-v28-MAX-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: Full-Body-DTS-Dolby-Senary-v28-MAX-APK
+          path: final_apk/*.apk
           retention-days: 30
